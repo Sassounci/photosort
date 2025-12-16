@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PhotoSort">
+    <meta name="theme-color" content="#0f172a">
+    <title>PhotoSort - Trie tes photos</title>
+    <link rel="manifest" href="data:application/manifest+json,{&quot;name&quot;:&quot;PhotoSort&quot;,&quot;short_name&quot;:&quot;PhotoSort&quot;,&quot;start_url&quot;:&quot;/&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;#0f172a&quot;,&quot;theme_color&quot;:&quot;#0f172a&quot;,&quot;icons&quot;:[]}">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%230f172a' width='192' height='192'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' font-size='100' fill='%23fff' font-weight='bold' font-family='system-ui'>📸</text></svg>">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+            padding-top: max(1rem, env(safe-area-inset-top));
+            padding-bottom: max(1rem, env(safe-area-inset-bottom));
+            overflow: hidden;
+        }
+
+        .app {
+            width: 100%;
+            max-width: 500px;
+            height: 100vh;
+            max-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .screen {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2rem;
+            padding: 2rem 1.5rem;
+            display: none;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        /* Screen: Upload */
+        #uploadScreen {
+            text-align: center;
+        }
+
+        .title {
+            font-size: 3rem;
+            font-weight: 800;
+            color: white;
+            margin-bottom: 0.5rem;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            font-size: 1.1rem;
+            color: #cbd5e1;
+            margin-bottom: 2rem;
+        }
+
+        .file-input-wrapper {
+            position: relative;
+            cursor: pointer;
+        }
+
+        .file-input-wrapper input {
+            position: absolute;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        .upload-button {
+            background: white;
+            color: #0f172a;
+            font-weight: 700;
+            padding: 1rem 2rem;
+            border-radius: 1rem;
+            font-size: 1.1rem;
+            transition: all 0.3s;
+            display: inline-block;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .upload-button:active {
+            transform: scale(0.95);
+        }
+
+        .hint {
+            font-size: 0.9rem;
+            color: #64748b;
+            margin-top: 1rem;
+        }
+
+        /* Screen: Sorting */
+        #sortScreen {
+            gap: 1rem;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 0.5rem;
+            background: #1e293b;
+            border-radius: 0.25rem;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%);
+            transition: width 0.3s ease-out;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            width: 100%;
+        }
+
+        .card-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1;
+            margin: 1rem 0;
+            cursor: grab;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        .card-container.dragging {
+            cursor: grabbing;
+        }
+
+        .card {
+            position: absolute;
+            inset: 0;
+            border-radius: 1.5rem;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            background: #1e293b;
+        }
+
+        .card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .card-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+
+        .card-overlay.keep {
+            background: rgba(34, 197, 94, 0.2);
+        }
+
+        .card-overlay.delete {
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .overlay-icon {
+            font-size: 4rem;
+            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.3));
+        }
+
+        .buttons {
+            display: flex;
+            gap: 1rem;
+            width: 100%;
+            margin-top: 1rem;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 1rem;
+            border: none;
+            border-radius: 1rem;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            active:scale(0.95);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn-delete {
+            background: #dc2626;
+            color: white;
+        }
+
+        .btn-delete:active {
+            background: #b91c1c;
+            transform: scale(0.95);
+        }
+
+        .btn-keep {
+            background: #16a34a;
+            color: white;
+        }
+
+        .btn-keep:active {
+            background: #15803d;
+            transform: scale(0.95);
+        }
+
+        .hint-text {
+            font-size: 0.85rem;
+            color: #64748b;
+            text-align: center;
+            margin-top: 0.5rem;
+        }
+
+        /* Screen: Results */
+        #resultsScreen {
+            text-align: center;
+        }
+
+        .results-title {
+            font-size: 2.5rem;
+            font-weight: 800;
+            color: white;
+            margin-bottom: 1rem;
+        }
+
+        .results-text {
+            font-size: 1.1rem;
+            color: #cbd5e1;
+            margin-bottom: 2rem;
+        }
+
+        .number-highlight {
+            font-weight: 700;
+            color: white;
+        }
+
+        .results-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            width: 100%;
+        }
+
+        .btn-download {
+            background: #16a34a;
+            color: white;
+            padding: 1rem;
+            border: none;
+            border-radius: 1rem;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn-download:active {
+            transform: scale(0.95);
+        }
+
+        .btn-restart {
+            background: #475569;
+            color: white;
+            padding: 1rem;
+            border: none;
+            border-radius: 1rem;
+            font-weight: 700;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-restart:active {
+            transform: scale(0.95);
+        }
+
+        .kept-photos {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.5rem;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 2rem;
+            background: #1e293b;
+            padding: 1rem;
+            border-radius: 1rem;
+        }
+
+        .kept-photo {
+            aspect-ratio: 1;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            object-fit: cover;
+        }
+
+        /* Utilities */
+        .no-scroll {
+            overflow: hidden;
+        }
+
+        @supports (padding: max(0px)) {
+            body {
+                padding-left: max(1rem, env(safe-area-inset-left));
+                padding-right: max(1rem, env(safe-area-inset-right));
+                padding-top: max(1rem, env(safe-area-inset-top));
+                padding-bottom: max(1rem, env(safe-area-inset-bottom));
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <!-- Screen: Upload -->
+        <div id="uploadScreen" class="screen active">
+            <div>
+                <h1 class="title">📸</h1>
+                <h1 class="title">PhotoSort</h1>
+                <p class="subtitle">Trie tes photos en quelques secondes</p>
+            </div>
+            <div class="file-input-wrapper">
+                <input type="file" id="fileInput" accept="image/*" multiple>
+                <div class="upload-button">Importe tes photos</div>
+            </div>
+            <p class="hint">Sélectionne depuis ta pellicule</p>
+        </div>
+
+        <!-- Screen: Sorting -->
+        <div id="sortScreen" class="screen">
+            <div style="width: 100%;">
+                <div class="stats">
+                    <span><span id="currentIndex">0</span> / <span id="totalPhotos">0</span></span>
+                    <span><span id="keptCount">0</span> gardées</span>
+                </div>
+                <div class="progress-bar">
+                    <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <div class="card-container" id="cardContainer">
+                <div class="card" id="card">
+                    <img id="currentPhoto" src="" alt="">
+                    <div class="card-overlay" id="cardOverlay"></div>
+                </div>
+            </div>
+
+            <div class="buttons">
+                <button class="btn btn-delete" id="deleteBtn">🗑️ Supprimer</button>
+                <button class="btn btn-keep" id="keepBtn">❤️ Garder</button>
+            </div>
+            <p class="hint-text">Swipe gauche/droite ou utilise les boutons</p>
+        </div>
+
+        <!-- Screen: Results -->
+        <div id="resultsScreen" class="screen">
+            <h2 class="results-title">Triage terminé ! 🎉</h2>
+            <p class="results-text">
+                Tu as gardé <span class="number-highlight" id="finalKeptCount">0</span> photo<span id="photoPlural">s</span> sur <span class="number-highlight" id="finalTotalCount">0</span>
+            </p>
+            <div class="results-buttons">
+                <button class="btn-download" id="downloadBtn">❤️ Télécharger les photos</button>
+                <button class="btn-restart" id="restartBtn">🔄 Recommencer</button>
+            </div>
+            <div id="keptPhotosGrid" class="kept-photos"></div>
+        </div>
+    </div>
+
+    <script>
+        // État de l'app
+        const state = {
+            photos: [],
+            currentIndex: 0,
+            kept: [],
+            isDragging: false,
+            startX: 0,
+            dragOffset: 0
+        };
+
+        // Éléments DOM
+        const fileInput = document.getElementById('fileInput');
+        const uploadScreen = document.getElementById('uploadScreen');
+        const sortScreen = document.getElementById('sortScreen');
+        const resultsScreen = document.getElementById('resultsScreen');
+        const cardContainer = document.getElementById('cardContainer');
+        const card = document.getElementById('card');
+        const currentPhoto = document.getElementById('currentPhoto');
+        const cardOverlay = document.getElementById('cardOverlay');
+        const deleteBtn = document.getElementById('deleteBtn');
+        const keepBtn = document.getElementById('keepBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // Event listeners
+        fileInput.addEventListener('change', handleFileUpload);
+        deleteBtn.addEventListener('click', handleDelete);
+        keepBtn.addEventListener('click', handleKeep);
+        restartBtn.addEventListener('click', restart);
+        downloadBtn.addEventListener('click', downloadKeptPhotos);
+
+        cardContainer.addEventListener('touchstart', handleTouchStart, { passive: true });
+        cardContainer.addEventListener('touchmove', handleTouchMove, { passive: true });
+        cardContainer.addEventListener('touchend', handleTouchEnd);
+
+        cardContainer.addEventListener('mousedown', handleMouseDown);
+        cardContainer.addEventListener('mousemove', handleMouseMove);
+        cardContainer.addEventListener('mouseup', handleMouseUp);
+        cardContainer.addEventListener('mouseleave', handleMouseUp);
+
+        // Fonctions
+        function handleFileUpload(e) {
+            const files = Array.from(e.target.files);
+            state.photos = files.map((file, idx) => ({
+                id: Date.now() + idx,
+                file,
+                url: URL.createObjectURL(file)
+            }));
+            state.currentIndex = 0;
+            state.kept = [];
+
+            showScreen('sortScreen');
+            updateUI();
+        }
+
+        function handleKeep() {
+            state.kept.push(state.photos[state.currentIndex]);
+            moveNext();
+        }
+
+        function handleDelete() {
+            moveNext();
+        }
+
+        function moveNext() {
+            state.currentIndex++;
+            state.dragOffset = 0;
+            updateCard();
+
+            if (state.currentIndex >= state.photos.length) {
+                showScreen('resultsScreen');
+                updateResults();
+            } else {
+                updateUI();
+            }
+        }
+
+        function updateUI() {
+            updateCard();
+            updateProgress();
+        }
+
+        function updateCard() {
+            if (state.currentIndex < state.photos.length) {
+                currentPhoto.src = state.photos[state.currentIndex].url;
+                card.style.transform = 'translateX(0) scale(1)';
+                cardOverlay.style.opacity = '0';
+                cardOverlay.innerHTML = '';
+            }
+        }
+
+        function updateProgress() {
+            document.getElementById('currentIndex').textContent = state.currentIndex + 1;
+            document.getElementById('totalPhotos').textContent = state.photos.length;
+            document.getElementById('keptCount').textContent = state.kept.length;
+
+            const progress = ((state.currentIndex + 1) / state.photos.length) * 100;
+            document.getElementById('progressFill').style.width = progress + '%';
+        }
+
+        function updateResults() {
+            document.getElementById('finalKeptCount').textContent = state.kept.length;
+            document.getElementById('finalTotalCount').textContent = state.photos.length;
+            document.getElementById('photoPlural').textContent = state.kept.length !== 1 ? 's' : '';
+
+            const grid = document.getElementById('keptPhotosGrid');
+            grid.innerHTML = state.kept.map(photo =>
+                `<img src="${photo.url}" class="kept-photo" alt="">`
+            ).join('');
+        }
+
+        // Touch/Mouse handlers
+        function handleTouchStart(e) {
+            if (state.currentIndex >= state.photos.length) return;
+            state.isDragging = true;
+            state.startX = e.touches[0].clientX;
+        }
+
+        function handleTouchMove(e) {
+            if (!state.isDragging) return;
+            const offset = e.touches[0].clientX - state.startX;
+            updateDrag(Math.max(-100, Math.min(100, offset)));
+        }
+
+        function handleTouchEnd() {
+            finalizeDrag();
+        }
+
+        function handleMouseDown(e) {
+            if (state.currentIndex >= state.photos.length) return;
+            state.isDragging = true;
+            state.startX = e.clientX;
+        }
+
+        function handleMouseMove(e) {
+            if (!state.isDragging) return;
+            const offset = e.clientX - state.startX;
+            updateDrag(Math.max(-100, Math.min(100, offset)));
+        }
+
+        function handleMouseUp() {
+            finalizeDrag();
+        }
+
+        function updateDrag(offset) {
+            state.dragOffset = offset;
+            card.style.transform = `translateX(${offset}px) scale(${1 - Math.abs(offset) / 500})`;
+            card.style.transition = 'none';
+
+            cardOverlay.style.opacity = Math.abs(offset) / 100;
+
+            if (offset > 0) {
+                cardOverlay.classList.remove('delete');
+                cardOverlay.classList.add('keep');
+                cardOverlay.innerHTML = '<div class="overlay-icon">❤️</div>';
+            } else if (offset < 0) {
+                cardOverlay.classList.remove('keep');
+                cardOverlay.classList.add('delete');
+                cardOverlay.innerHTML = '<div class="overlay-icon">🗑️</div>';
+            }
+        }
+
+        function finalizeDrag() {
+            state.isDragging = false;
+
+            if (state.dragOffset > 40) {
+                handleKeep();
+            } else if (state.dragOffset < -40) {
+                handleDelete();
+            } else {
+                card.style.transition = 'all 0.3s ease-out';
+                updateCard();
+            }
+        }
+
+        async function downloadKeptPhotos() {
+            for (let photo of state.kept) {
+                const link = document.createElement('a');
+                link.href = photo.url;
+                link.download = photo.file.name;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+        }
+
+        function restart() {
+            state.photos = [];
+            state.currentIndex = 0;
+            state.kept = [];
+            state.dragOffset = 0;
+            fileInput.value = '';
+            showScreen('uploadScreen');
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(screenId).classList.add('active');
+        }
+
+        // Service Worker pour mode offline
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('data:application/javascript,' + encodeURIComponent(`
+                self.addEventListener('install', e => e.waitUntil(self.skipWaiting()));
+                self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+            `));
+        }
+    </script>
+</body>
+</html>
